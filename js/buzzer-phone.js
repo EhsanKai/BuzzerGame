@@ -1,11 +1,11 @@
 // زنگ گوشی‌ها، سمت بازیکن. سمت راوی و توضیح مرحله‌ها در js/buzzer-host.js است.
 (() => {
-  const PREFIX = "buzzergame-"; // در buzzer-host.js هم هست
   const ID_KEY = "buzzergame-phone-id";
   const TEAM_KEY = "buzzergame-phone-team";
   const PENALTY = 1500; // قفل زنگ برای کسی که زودتر از باز شدن زده
-  const CONNECT_TIMEOUT = 12000;
-  const LOST_AFTER = 4000;
+  const LOST_AFTER = 6000;
+  const NO_NETWORK_AFTER = 10000;
+  const NO_ROOM_AFTER = 4000;
 
   const $ = (id) => document.getElementById(id);
   const fa = (n) => Number(n).toLocaleString("fa-IR");
@@ -29,12 +29,17 @@
   let wanted = store.get(TEAM_KEY); // تیمی که انتخاب شده؛ بعد از هر قطع و وصل دوباره همان گرفته می‌شود
 
   let code = "";
-  let peer = null;
-  let conn = null;
-  let timers = [];
+  let link = null;
+  let hostId = 0; // کدام صفحه‌ی راوی؛ بعد از رفرش آن عوض می‌شود
+  let startedAt = 0; // شروع آخرین تلاش برای وصل شدن
+  let upAt = 0; // از کی به سرویس واسط وصل‌ایم؛ صفر یعنی نیستیم
+  let seq = 0;
   let state = null; // آخرین وضعیت رسیده از راوی
   let samples = []; // { rtt, offset } برای هماهنگ کردن ساعت با راوی
   let lastPong = 0;
+  let newestPing = 0;
+  let rtts = []; // سرعت رسیدن اولین جواب هر ping؛ جواب‌های تکراری سرویس‌های کندتر مهم نیستند
+  let missed = 0;
   let pressed = null; // شناسه‌ی دوری که در آن زنگ زده‌ایم
   let penaltyUntil = 0;
   let openTimer = null;
@@ -44,78 +49,89 @@
     return text.replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[٠-٩]/g, (d) => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/\D/g, "");
   }
 
-  function cleanup() {
-    timers.forEach(clearTimeout); // با clearInterval یکی است
-    timers = [];
-    clearTimeout(openTimer);
-    const p = peer;
-    peer = conn = state = null;
-    samples = [];
-    p?.destroy();
-  }
-
   function connect() {
-    cleanup();
+    link?.close();
+    link = null;
+    clearTimeout(openTimer);
+    state = null;
+    samples = [];
+    hostId = upAt = 0;
     if (!code) return show("code");
-    const p = (peer = new Peer());
-    timers.push(setTimeout(() => fail("timeout"), CONNECT_TIMEOUT));
-    p.on("open", () => {
-      if (peer !== p || conn) return;
-      const c = (conn = p.connect(PREFIX + code, { reliable: true, serialization: "json" }));
-      c.on("open", () => peer === p && connected());
-      c.on("data", (msg) => peer === p && receive(msg));
-      c.on("close", () => peer === p && fail("lost"));
-      c.on("error", () => peer === p && fail("lost"));
-    });
-    p.on("error", (e) => {
-      // بعد از وصل شدن به راوی، قطع شدن سرور معرفی مهم نیست
-      if (peer === p && !state) fail(e.type);
-    });
+    show("connecting");
+    startedAt = performance.now();
+    link = openBuzzerLink({ room: code, self: `phone/${myId}`, onMessage: receive, onStatus });
   }
 
-  function connected() {
-    timers.forEach(clearTimeout);
-    timers = [];
-    lastPong = performance.now();
-    send({ t: "join", id: myId, team: wanted });
-    for (let i = 0; i < 5; i++) timers.push(setTimeout(ping, i * 120));
-    timers.push(
-      setInterval(() => {
-        if (performance.now() - lastPong > LOST_AFTER) fail("lost");
-        else ping();
-      }, 1000)
-    );
+  function onStatus() {
+    if (!link?.isUp()) upAt = 0;
+    else {
+      upAt ||= performance.now();
+      join();
+    }
   }
 
-  function fail(reason) {
-    cleanup();
-    const messages = {
-      "peer-unavailable": `اتاقی با کد ${code} باز نیست. از راوی بخواهید زنگ گوشی‌ها را روشن کند، یا کد را بررسی کنید.`,
-      timeout: "اتصال برقرار نشد. مطمئن شوید این گوشی و دستگاه راوی روی یک وای‌فای هستند و VPN خاموش است.",
-      lost: "اتصال قطع شد.",
-      "browser-incompatible": "این مرورگر پشتیبانی نمی‌شود. با کروم یا سافاری باز کنید.",
-    };
-    show("connecting", `${messages[reason] || "اینترنت در دسترس نیست."} دوباره تلاش می‌کنیم…`);
-    timers.push(setTimeout(connect, reason === "lost" ? 300 : 2500));
-  }
+  // هر ثانیه: یا حال راوی را می‌پرسیم، یا اگر هنوز وصل نیستیم دوباره خودمان را معرفی می‌کنیم
+  setInterval(() => {
+    if (!link) return;
+    const now = performance.now();
+    if (state && now - lastPong > LOST_AFTER) {
+      state = null;
+      samples = [];
+      startedAt = now;
+      if (upAt) upAt = now;
+      show("connecting", "اتصال قطع شد. دوباره تلاش می‌کنیم…");
+    }
+    if (state) return ping();
+    join();
+    if (upAt && now - upAt > NO_ROOM_AFTER)
+      show("connecting", `اتاقی با کد ${code} پیدا نشد. از راوی بخواهید صفحه‌ی بازی را باز نگه دارد و زنگ گوشی‌ها را روشن کند، یا کد را بررسی کنید.`);
+    else if (!upAt && now - startedAt > NO_NETWORK_AFTER)
+      show("connecting", "به سرویس زنگ وصل نشدیم. اینترنت گوشی را بررسی کنید، یا یک بار با وای‌فای و یک بار با اینترنت خود گوشی امتحان کنید.");
+  }, 1000);
 
   function send(msg) {
-    if (conn?.open) conn.send(msg);
+    link?.send("host", { ...msg, id: myId });
+  }
+
+  function join() {
+    seq = Math.max(seq + 1, Date.now());
+    send({ t: "join", seq, team: wanted });
   }
 
   function ping() {
-    send({ t: "ping", t0: performance.now() });
+    send({ t: "ping", t0: performance.now(), rtt: rtts.length ? Math.max(...rtts) : undefined });
   }
 
   function receive(msg) {
-    if (!msg || typeof msg !== "object") return;
-    if (msg.t === "pong") {
-      const now = (lastPong = performance.now());
+    // اگر بازی دو جا باز باشد فقط به آخری گوش می‌دهیم
+    if (!(msg.host >= hostId)) return;
+    if (msg.host > hostId) {
+      hostId = msg.host;
+      samples = [];
+      state = null;
+    }
+    const now = performance.now();
+    if (msg.t === "who") join();
+    else if (msg.t === "pong") {
+      lastPong = now;
       const rtt = now - msg.t0;
       samples.push({ rtt, offset: msg.now - (msg.t0 + now) / 2 });
-      samples = samples.slice(-12);
+      samples = samples.slice(-20);
+      if (msg.t0 > newestPing) {
+        newestPing = msg.t0;
+        rtts = [...rtts, rtt].slice(-8);
+        // اگر وضعیت تازه‌ی راوی به ما نرسیده باشد دوباره می‌خواهیم
+        missed = state && msg.seq > state.seq ? missed + 1 : 0;
+        if (missed >= 2) join();
+      }
     } else if (msg.t === "state") {
+      if (state && msg.seq <= state.seq) return;
+      const first = !state;
       state = msg;
+      if (first) {
+        lastPong = now;
+        for (let i = 0; i < 5; i++) setTimeout(ping, i * 150);
+      }
       render();
     }
   }
@@ -139,7 +155,11 @@
       setTimeout(render, PENALTY + 10);
     } else if (isOpen() && pressed !== state.round) {
       pressed = state.round;
-      send({ t: "buzz", round: state.round, at: hostNow() });
+      // چند بار فرستاده می‌شود تا گم شدن یک پیام زنگ را از بین نبرد؛ راوی تکراری‌ها را کنار می‌گذارد
+      const buzz = { t: "buzz", round: state.round, at: hostNow() };
+      send(buzz);
+      setTimeout(send, 200, buzz);
+      setTimeout(send, 600, buzz);
       navigator.vibrate?.(80);
     }
     render();
@@ -198,7 +218,7 @@
   function choose(team) {
     wanted = team;
     store.set(TEAM_KEY, team || "");
-    send({ t: "join", id: myId, team });
+    join();
     keepAwake();
   }
 
@@ -222,7 +242,6 @@
     code = toCode($("code-input").value);
     if (!code) return;
     history.replaceState(null, "", `#${code}`);
-    show("connecting");
     connect();
   };
 
@@ -230,14 +249,13 @@
     if (document.visibilityState !== "visible") return;
     // ساعت بعضی گوشی‌ها هنگام خواب می‌ایستد، پس دوباره هماهنگ می‌کنیم
     samples = [];
-    ping();
+    if (state) ping();
     if (state?.team) keepAwake();
   });
   window.addEventListener("hashchange", start);
 
   function start() {
     code = toCode(location.hash);
-    show(code ? "connecting" : "code");
     connect();
   }
   start();

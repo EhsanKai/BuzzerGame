@@ -425,7 +425,9 @@ h1 { margin: 0 0 8px; font-size: 1.8rem; }
 
 /* زنگ گوشی‌ها */
 .buzz-setup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.settings > p { margin: 0; line-height: 1.7; }
+.to-site { display: grid; gap: 8px; }
+.to-site p { margin: 0; line-height: 1.7; }
+.to-site a { text-decoration: none; }
 .buzz-panel {
   display: grid;
   gap: 10px;
