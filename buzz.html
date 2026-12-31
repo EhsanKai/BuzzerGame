@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1437">
+  <title>زنگ مسابقه</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="buzz.css">
+</head>
+<body>
+  <main id="code-view" class="center" hidden>
+    <h1>🔔 زنگ مسابقه</h1>
+    <p class="muted">کدی را که روی صفحه‌ی راوی است وارد کنید.</p>
+    <form id="code-form" class="code-form">
+      <input id="code-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off" aria-label="کد اتاق" dir="ltr">
+      <button type="submit" class="btn btn-primary btn-big">وصل شو</button>
+    </form>
+  </main>
+
+  <main id="connecting-view" class="center">
+    <div class="pulse" aria-hidden="true">🔔</div>
+    <p id="connecting-text" role="status">در حال وصل شدن…</p>
+    <button id="change-code" type="button" class="btn btn-ghost">وارد کردن کد دیگر</button>
+  </main>
+
+  <main id="team-view" class="center" hidden>
+    <h1>کدام تیم هستید؟</h1>
+    <div id="team-list" class="team-list"></div>
+    <p id="no-teams" class="muted" hidden>راوی هنوز تیمی اضافه نکرده است. همین‌جا بمانید.</p>
+  </main>
+
+  <main id="buzz-view" class="buzz-view" hidden>
+    <header class="buzz-head">
+      <strong id="my-team"></strong>
+      <button id="change-team" type="button" class="btn btn-ghost small-btn">تغییر تیم</button>
+    </header>
+    <button id="buzz" type="button" class="buzz wait">
+      <span id="buzz-title" class="buzz-title" role="status"></span>
+      <span id="buzz-detail" class="buzz-detail"></span>
+    </button>
+  </main>
+
+  <script src="js/vendor/peerjs.min.js"></script>
+  <script src="js/buzzer-phone.js"></script>
+</body>
+</html>

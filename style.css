@@ -250,7 +250,7 @@ h1 { margin: 0 0 8px; font-size: 1.8rem; }
   flex-wrap: wrap;
   margin-bottom: 14px;
 }
-.topbar-actions { display: flex; align-items: center; gap: 12px; }
+.topbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 
 /* جدول */
 .board-wrap { overflow-x: auto; padding-bottom: 6px; }
@@ -422,6 +422,64 @@ h1 { margin: 0 0 8px; font-size: 1.8rem; }
 .team-buttons .btn { padding: 12px; overflow-wrap: anywhere; }
 .team-buttons .current { box-shadow: 0 0 0 2px var(--gold) inset; }
 .team-buttons .none { background: transparent; border: 1px dashed var(--border); color: var(--muted); }
+
+/* زنگ گوشی‌ها */
+.buzz-setup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.settings > p { margin: 0; line-height: 1.7; }
+.buzz-panel {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.buzz-panel p { margin: 0; font-weight: 600; font-size: 1.1rem; text-align: center; }
+.buzz-panel.turn { border-color: var(--gold); }
+.buzz-panel.turn p { color: var(--gold); font-size: 1.4rem; font-weight: 800; overflow-wrap: anywhere; }
+.buzz-panel .set-actions .btn { flex: 1 1 auto; }
+.buzz-queue { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.buzz-queue button {
+  font: inherit;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--text);
+  cursor: pointer;
+  text-align: start;
+}
+.buzz-queue button.on { border-color: var(--gold); color: var(--gold); font-weight: 800; }
+.buzz-queue button.out { opacity: .5; text-decoration: line-through; }
+.buzz-queue .name { min-width: 0; overflow-wrap: anywhere; }
+.buzz-queue .gap { flex: none; }
+.buzzed::before { content: "🔔 "; }
+
+.join-box { max-width: 460px; text-align: center; }
+.join-box p { margin: 10px 0; line-height: 1.8; }
+.join-box a { color: var(--gold); overflow-wrap: anywhere; }
+.join-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.join-head h2 { margin: 0; font-size: 1.2rem; }
+.qr { width: min(260px, 70vw); margin: 0 auto; border-radius: 14px; overflow: hidden; background: #fff; }
+.qr svg { display: block; width: 100%; height: auto; }
+.join-code { font-size: 1.6rem; letter-spacing: .12em; color: var(--gold); }
+.join-teams { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.join-teams li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+}
+.join-teams li.on { border-color: var(--ok); color: var(--text); }
 
 /* سوال ویژه‌ی بازی پیشرفته */
 .special-banner {
