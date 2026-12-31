@@ -1,4 +1,4 @@
-کتابخانه‌های بیرونی (هر دو با مجوز MIT)، بدون تغییر از npm:
+کتابخانه‌های بیرونی، بدون تغییر از npm:
 
-- `peerjs.min.js`: [peerjs](https://github.com/peers/peerjs) نسخه‌ی 1.5.4، برای اتصال مستقیم گوشی‌ها به دستگاه راوی
-- `qrcode.js`: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) نسخه‌ی 1.4.4، برای ساختن QR
+- `paho-mqtt-min.js`: [paho-mqtt](https://github.com/eclipse-paho/paho.mqtt.javascript) نسخه‌ی 1.1.0 (مجوز EPL/EDL)، برای رد و بدل پیام زنگ گوشی‌ها
+- `qrcode.js`: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) نسخه‌ی 1.4.4 (مجوز MIT)، برای ساختن QR

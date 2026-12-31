@@ -52,6 +52,7 @@
 
     <section class="drawer-section">
       <h3>✨ تولید سوال با هوش مصنوعی</h3>
+      <p id="gen-hint" class="muted small">کلید OpenRouter ندارید؟ بازی را از لینک claude.ai باز کنید، آنجا با حساب Claude خودتان سوال بسازید و «شروع بازی در سایت» را بزنید تا همان سوال‌ها به اینجا بیایند.</p>
       <div id="gen-engine" class="engine hidden">
         <label class="check"><input type="radio" name="gen-engine" value="openrouter"><span>OpenRouter (با کلید بالا)</span></label>
         <label class="check"><input type="radio" name="gen-engine" value="claude"><span>Claude، با حساب claude.ai خودتان (بدون کلید)</span></label>
@@ -64,6 +65,10 @@
       <input id="gen-audience" type="text">
       <label for="gen-title" class="field-label">عنوان مجموعه</label>
       <input id="gen-title" type="text">
+      <label class="check">
+        <input id="gen-spares" type="checkbox">
+        <span>برای هر سوال یک سوال ذخیره هم بساز، تا «سوال جدید» وسط بازی بدون هوش مصنوعی هم کار کند (ساختن بیشتر طول می‌کشد)</span>
+      </label>
       <button id="gen-go" type="button" class="btn btn-primary btn-big">تولید سوال‌ها</button>
       <button id="gen-stop" type="button" class="btn btn-ghost hidden">توقف</button>
       <p id="gen-status" class="gen-status hidden"></p>
@@ -111,7 +116,13 @@
           <button id="join-open" type="button" class="btn small-btn">📱 وصل کردن گوشی‌ها</button>
           <span id="buzz-setup-status" class="muted small"></span>
         </div>
-        <p id="buzz-unsupported" class="muted small hidden">زنگ گوشی فقط وقتی کار می‌کند که بازی از سایت خودش باز شده باشد، نه از لینک claude.ai یا از روی فایل.</p>
+        <div id="buzz-unsupported" class="to-site hidden">
+          <p class="muted small">زنگ گوشی فقط در سایت بازی کار می‌کند. سوال‌ها و تیم‌ها را همین‌جا آماده کنید و بعد با این دکمه همه را به سایت ببرید.</p>
+          <div class="set-actions">
+            <a id="site-link" class="btn small-btn" target="_blank" rel="noopener">🔔 شروع بازی در سایت با زنگ گوشی</a>
+            <button id="site-copy" type="button" class="btn btn-ghost small-btn">کپی لینک</button>
+          </div>
+        </div>
       </fieldset>
       <fieldset class="settings">
         <legend>سوال‌ها</legend>
@@ -266,6 +277,8 @@
   <script src="js/questions-2.js"></script>
   <script src="js/prompt.js"></script>
   <script src="js/vendor/qrcode.js"></script>
+  <script src="js/vendor/paho-mqtt-min.js"></script>
+  <script src="js/buzzer-link.js"></script>
   <script src="js/buzzer-host.js"></script>
   <script src="js/app.js"></script>
 </body>

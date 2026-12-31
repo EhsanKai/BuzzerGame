@@ -174,6 +174,7 @@
     $("opt-second").checked = state.settings.secondChance;
     $("opt-advanced").checked = state.settings.advanced;
     $("adv-rules").classList.toggle("hidden", !state.settings.advanced);
+    updateSiteLink();
     const enough = state.teams.length >= 2;
     $("start-btn").disabled = !enough;
     $("setup-hint").classList.toggle("hidden", enough);
@@ -253,7 +254,18 @@
           return fail(`دسته‌ی «${name}»، سوال ${fa(POINTS[qi])} امتیازی: ${e.message}`);
         }
       }
-      cats.push({ name, icon: clean(cat.icon) || "❓", questions });
+      const out = { name, icon: clean(cat.icon) || "❓", questions };
+      // سوال‌های ذخیره اختیاری‌اند؛ اگر ایراد داشته باشند فقط کنار گذاشته می‌شوند
+      if (Array.isArray(cat.spares)) {
+        out.spares = POINTS.map((_, i) => {
+          try {
+            return validateQuestion(cat.spares[i]);
+          } catch {
+            return null;
+          }
+        });
+      }
+      cats.push(out);
     }
     return { title: clean(data.title), categories: cats };
   }
@@ -276,6 +288,7 @@
     categories = categoriesFor(id);
     resetGame();
     save();
+    updateSiteLink();
   }
 
   function renderSetInfo() {
@@ -388,7 +401,7 @@
   };
 
   // ---------- زنگ گوشی‌ها ----------
-  // از روی فایل، گوشی‌ها نشانی‌ای برای باز کردن ندارند و صفحه‌ی claude.ai هم اتصال مستقیم را می‌بندد
+  // از روی فایل، گوشی‌ها نشانی‌ای برای باز کردن ندارند و صفحه‌ی claude.ai هم اتصال به بیرون را می‌بندد
   const buzzersSupported = location.protocol.startsWith("http") && !window.claude;
   const buzzersOn = () => buzzersSupported && state.settings.buzzers;
 
@@ -431,7 +444,7 @@
     $("join-url").textContent = url.host + url.pathname;
     $("join-code").textContent = [...buzzer.code].map(fa).join("");
     $("join-status").textContent =
-      buzzer.status === "ready" ? "اتاق باز است. همه باید روی یک وای‌فای باشند." : "در حال باز کردن اتاق… (اینترنت لازم است)";
+      buzzer.status === "ready" ? `اتاق باز است (${fa(buzzer.linkCount())} از ${fa(BUZZER_BROKERS.length)} سرویس واسط وصل). گوشی‌ها فقط اینترنت لازم دارند.` : "در حال باز کردن اتاق… (اینترنت لازم است)";
     const list = $("join-teams");
     list.innerHTML = "";
     names.forEach((name) => {
@@ -488,8 +501,84 @@
   // دقت هماهنگی ساعت گوشی‌ها چند صدم ثانیه است؛ فاصله‌ی کمتر از آن را راوی قضاوت می‌کند
   function gapText(fromPrevious, fromFirst) {
     const seconds = (fromFirst / 1000).toLocaleString("fa-IR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return fromPrevious < 30 ? "تقریباً هم‌زمان با قبلی" : `${seconds} ثانیه بعد`;
+    return fromPrevious < 50 ? "تقریباً هم‌زمان با قبلی" : `${seconds} ثانیه بعد`;
   }
+
+  // ---------- بردن بازی به سایت ----------
+  // سوال‌های ساخته‌شده در claude.ai (با ویرایش‌ها) و تیم‌ها، فشرده در خود لینک به سایت می‌روند
+  const SITE_URL = "https://ehsankai.github.io/BuzzerGame/";
+  const LINK_PREFIX = "#game=";
+
+  async function pipe(bytes, stream) {
+    return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(stream)).arrayBuffer());
+  }
+
+  async function encodeGame() {
+    const id = state.settings.setId;
+    const game = { teams: state.teams.map((t) => t.name) };
+    if (id !== "imported" && !Object.keys(setEdits()).length) game.setId = id;
+    else
+      game.set = {
+        title: id === "imported" ? questionSet.title : QUESTION_SETS.find((x) => x.id === id).title,
+        categories: categories.map((cat, c) => ({ ...cat, questions: cat.questions.map((_, r) => getQuestion(c, r)) })),
+      };
+    const bytes = await pipe(new TextEncoder().encode(JSON.stringify(game)), new CompressionStream("deflate-raw"));
+    let text = "";
+    bytes.forEach((b) => (text += String.fromCharCode(b)));
+    return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function decodeGame(text) {
+    const raw = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+    const bytes = await pipe(Uint8Array.from(raw, (ch) => ch.charCodeAt(0)), new DecompressionStream("deflate-raw"));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  async function updateSiteLink() {
+    if (buzzersSupported) return;
+    try {
+      $("site-link").href = SITE_URL + LINK_PREFIX + (await encodeGame());
+    } catch {
+      $("site-link").href = SITE_URL;
+    }
+  }
+
+  $("site-copy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($("site-link").href);
+      $("site-copy").textContent = "✓ کپی شد";
+    } catch {
+      $("site-copy").textContent = "کپی نشد";
+    }
+    setTimeout(() => ($("site-copy").textContent = "کپی لینک"), 2000);
+  };
+
+  // بازی‌ای که با لینک آمده جای بازی فعلی این مرورگر را می‌گیرد
+  async function openLinkedGame() {
+    if (!location.hash.startsWith(LINK_PREFIX)) return;
+    const text = location.hash.slice(LINK_PREFIX.length);
+    history.replaceState(null, "", location.pathname + location.search);
+    try {
+      const game = await decodeGame(text);
+      if (game.set) setQuestionSet(validateSet(game.set, true));
+      else if (QUESTION_SETS.some((x) => x.id === game.setId)) selectSet(game.setId);
+      const names = (Array.isArray(game.teams) ? game.teams : []).map((n) => clean(n).slice(0, 30)).filter(Boolean);
+      if (names.length) state.teams = [...new Set(names)].map((name) => ({ name, score: 0 }));
+      resetGame();
+      if (current) closeModal();
+      if (buzzersSupported) {
+        state.settings.buzzers = true;
+        buzzer.start();
+      }
+      showScreen("setup");
+    } catch {
+      showScreen("setup");
+      toggleImport(true);
+      $("import-error").textContent = "لینک بازی ناقص است و سوال‌ها خوانده نشد. لینک را دوباره از claude.ai باز یا کپی کنید.";
+      $("import-error").classList.remove("hidden");
+    }
+  }
+  window.addEventListener("hashchange", openLinkedGame);
 
   let audio = null;
   function beep() {
@@ -1007,6 +1096,7 @@
     count: 8,
     topics: DEFAULT_TOPICS,
     audience: "بزرگسالان فارسی‌زبان ایرانی با معلومات عمومی متوسط",
+    spares: false,
     title: "مجموعه‌ی جدید",
   };
   try {
@@ -1033,6 +1123,7 @@
   $("gen-topics").value = ai.topics;
   $("gen-audience").value = ai.audience;
   $("gen-title").value = ai.title;
+  $("gen-spares").checked = ai.spares;
 
   $("or-key-toggle").onclick = () => {
     const input = $("or-key");
@@ -1066,6 +1157,7 @@
     if (!fn) return;
     sampleFn = fn;
     $("gen-engine").classList.remove("hidden");
+    $("gen-hint").classList.add("hidden");
     if (!ai.key) ai.engine = "claude";
     document.querySelector(`input[name="gen-engine"][value="${ai.engine}"]`).checked = true;
   });
@@ -1084,10 +1176,14 @@
       `- **عنوان مجموعه:** ${ai.title || "مجموعه‌ی جدید"}`,
       "- **سوال‌هایی که نباید تکرار شوند:** سوال‌های خیلی کلیشه‌ای و معروف (مثل پایتخت فرانسه، نویسنده‌ی شاهنامه، نماد شیمیایی طلا)",
     ].join("\n");
-    return GENERATION_PROMPT.replace(
+    const prompt = GENERATION_PROMPT.replace(
       /## تنظیمات درخواست[\s\S]*?\n---/,
       `## تنظیمات درخواست\n\n${settings}\n\n---`
     );
+    if (!ai.spares) return prompt;
+    return `${prompt}
+**سوال‌های ذخیره:** علاوه بر \`questions\`، هر دسته یک آرایه‌ی \`spares\` هم داشته باشد: ۵ سوال دیگر با همان قالب، همان قواعد و همان ترتیب امتیاز (۲۰۰ تا ۱۰۰۰)، با موضوع و جواب متفاوت از سوال‌های اصلی. اگر سوالی وسط بازی رد شود، سوال ذخیره‌ی هم‌امتیازش جای آن می‌آید.
+`;
   }
 
   // تعداد دسته‌هایی که تا الان نوشته شده، برای نمایش پیشرفت
@@ -1097,7 +1193,8 @@
   }
 
   async function generateWithOpenRouter(prompt, signal, onText) {
-    if (!ai.key) throw new Error("اول کلید OpenRouter را در بخش بالا وارد و ذخیره کنید.");
+    if (!ai.key)
+      throw new Error("اینجا کلید OpenRouter لازم است. بدون کلید، بازی را از لینک claude.ai باز کنید و با حساب Claude خودتان سوال بسازید.");
     let model = ai.model;
     if (ai.online && !model.endsWith(":online")) model += ":online";
     let res;
@@ -1219,14 +1316,33 @@ ${rules}
 { "q": "متن سوال؟", "options": ["جواب درست", "گزینه‌ی غلط", "گزینه‌ی غلط", "گزینه‌ی غلط"], "note": "توضیح کوتاه" }`;
   }
 
+  // سوال آماده برای وقتی که هوش مصنوعی در دسترس نیست: سوال ذخیره‌ی همین دسته،
+  // یا سوال هم‌امتیاز از دسته‌ی هم‌نام در سری‌های دیگر
+  function findSpare(c, r) {
+    const cat = categories[c];
+    const seen = new Set([...cat.questions.map((_, i) => getQuestion(c, i).q), cat.questions[r].q, ...(rejected[cat.name] || [])]);
+    const others = [...QUESTION_SETS, ...(questionSet ? [questionSet] : [])]
+      .filter((set) => set.categories !== categories)
+      .flatMap((set) => set.categories.filter((x) => x.name === cat.name));
+    return [cat.spares?.[r], ...others.flatMap((x) => [x.questions[r], x.spares?.[r]])].find((x) => x && !seen.has(x.q));
+  }
+
+  function replaceQuestion(c, r, item) {
+    (rejected[categories[c].name] ||= []).push(getQuestion(c, r).q);
+    setEdits()[`${c}-${r}`] = item;
+    saveEdits();
+    openQuestion(c, r);
+  }
+
   $("m-new-btn").onclick = async () => {
+    const { c, r } = current;
     if (!usesClaude() && !ai.key) {
+      const spare = findSpare(c, r);
+      if (spare) return replaceQuestion(c, r, spare);
       openDrawer(true);
-      showStatus("or-status", "برای ساختن سوال جدید، اول کلید OpenRouter را وارد و ذخیره کنید.", "error");
+      showStatus("or-status", "سوال ذخیره‌ای برای این خانه نمانده. برای ساختن سوال جدید در سایت، کلید OpenRouter را وارد و ذخیره کنید.", "error");
       return;
     }
-    const { c, r } = current;
-    const old = getQuestion(c, r).q;
     const ctl = (newCtl = new AbortController());
     if (!current.revealed) buzzer.lock();
     stopTimer();
@@ -1248,10 +1364,7 @@ ${rules}
       } catch (e) {
         throw new Error(`خروجی هوش مصنوعی ایراد داشت: ${e.message} دوباره امتحان کنید.`);
       }
-      (rejected[categories[c].name] ||= []).push(old);
-      setEdits()[`${c}-${r}`] = item;
-      saveEdits();
-      openQuestion(c, r);
+      replaceQuestion(c, r, item);
     } catch (e) {
       if (ctl.signal.aborted) return;
       showPane("view");
@@ -1303,6 +1416,7 @@ ${rules}
     ai.key = $("or-key").value.trim() || ai.key;
     ai.model = $("or-model").value.trim() || ai.model;
     ai.online = $("or-online").checked;
+    ai.spares = $("gen-spares").checked;
     $("gen-count").value = ai.count;
     saveAi();
 
@@ -1378,4 +1492,5 @@ ${rules}
   if (buzzersOn()) buzzer.start();
 
   showScreen(state.phase === "board" || state.phase === "end" ? state.phase : "setup");
+  openLinkedGame();
 })();
