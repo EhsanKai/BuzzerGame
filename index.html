@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>مسابقه اطلاعات عمومی</title>
+  <meta name="claude:search" content="بازی مسابقه‌ای فارسی به سبک جئوپاردی (Jeopardy, trivia, quiz) برای اجرای گروهی. تیم‌ها را اضافه می‌کنید، از جدول دسته‌ها و امتیازها سوال چهارگزینه‌ای باز می‌کنید و به تیم‌ها امتیاز می‌دهید. سوال‌ها را می‌شود با هوش مصنوعی ساخت یا عوض کرد. ظاهر سرمه‌ای و طلایی.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap" rel="stylesheet">
@@ -163,6 +164,7 @@
       <div class="modal-head">
         <span id="m-cat" class="chip"></span>
         <span id="m-points" class="chip chip-gold"></span>
+        <button id="m-new-btn" class="btn btn-primary small-btn" title="ساختن یک سوال دیگر به‌جای این سوال">🎲 سوال جدید</button>
         <button id="m-edit-btn" class="btn btn-ghost small-btn" title="راستی‌آزمایی سوال">🔍 راستی‌آزمایی</button>
         <button id="m-close" class="icon-btn" title="بازگشت به جدول">✕</button>
       </div>
@@ -188,7 +190,14 @@
         </div>
       </form>
 
+      <!-- هنگام ساختن سوال جایگزین -->
+      <div id="m-new" class="new-question hidden">
+        <p id="m-new-status" role="status"></p>
+        <button id="m-new-stop" type="button" class="btn btn-ghost">انصراف و برگشت به همان سوال</button>
+      </div>
+
       <div id="m-view">
+      <p id="m-new-error" class="new-error hidden" role="alert"></p>
       <div id="m-special" class="special-banner hidden">
         <strong>⭐ سوال ویژه!</strong>
         <span id="m-special-rules"></span>

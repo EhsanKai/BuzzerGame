@@ -38,6 +38,8 @@
   let state = load() || freshState();
   let current = null; // { c, r, attempts, editing }
   let timer = { left: 0, id: null, running: false };
+  let newCtl = null; // AbortController سوال جایگزینی که الان در حال ساخته شدن است
+  const rejected = {}; // متن سوال‌هایی که کنار گذاشته شده‌اند، برای هر دسته
 
   function freshState() {
     return { phase: "setup", teams: [], used: {}, special: [], settings: defaultSettings() };
@@ -187,18 +189,33 @@
     return typeof v === "string" ? v.replace(/ي/g, "ی").replace(/ك/g, "ک").trim() : "";
   }
 
-  // متن را می‌خواند (حتی اگر داخل ```json یا همراه توضیح باشد) و بررسی می‌کند
-  function parseSet(text) {
+  // متن را می‌خواند، حتی اگر داخل ```json یا همراه توضیح باشد
+  function parseJson(text) {
     const start = text.indexOf("{");
     const end = text.lastIndexOf("}");
     if (start < 0 || end < start) throw new Error("متن JSON پیدا نشد. مطمئن شوید کل خروجی را کپی کرده‌اید.");
-    let data;
     try {
-      data = JSON.parse(text.slice(start, end + 1));
+      return JSON.parse(text.slice(start, end + 1));
     } catch (e) {
       throw new Error("متن JSON خراب است و خوانده نشد. از هوش مصنوعی بخواهید خروجی را به‌صورت JSON معتبر تکرار کند.");
     }
-    return validateSet(data, true);
+  }
+
+  function parseSet(text) {
+    return validateSet(parseJson(text), true);
+  }
+
+  // سوال مرتب‌شده را برمی‌گرداند و اگر ایرادی داشته باشد خطای قابل‌فهم پرتاب می‌کند
+  function validateQuestion(item) {
+    const q = clean(item && item.q);
+    if (!q) throw new Error("متن سوال خالی است.");
+    const options = Array.isArray(item.options) ? item.options.map(clean) : [];
+    if (options.length !== 4 || options.some((o) => !o)) throw new Error("باید دقیقاً ۴ گزینه‌ی پر داشته باشد.");
+    if (new Set(options).size !== 4) throw new Error("گزینه‌ها تکراری هستند.");
+    const out = { q, options };
+    const note = clean(item.note);
+    if (note) out.note = note;
+    return out;
   }
 
   // اگر strict باشد، به‌جای null خطای قابل‌فهم پرتاب می‌کند
@@ -219,17 +236,11 @@
         return fail(`دسته‌ی «${name}» باید دقیقاً ${fa(POINTS.length)} سوال داشته باشد.`);
       const questions = [];
       for (const [qi, item] of cat.questions.entries()) {
-        const at = `دسته‌ی «${name}»، سوال ${fa(POINTS[qi])} امتیازی`;
-        const q = clean(item && item.q);
-        if (!q) return fail(`${at}: متن سوال خالی است.`);
-        const options = Array.isArray(item.options) ? item.options.map(clean) : [];
-        if (options.length !== 4 || options.some((o) => !o))
-          return fail(`${at}: باید دقیقاً ۴ گزینه‌ی پر داشته باشد.`);
-        if (new Set(options).size !== 4) return fail(`${at}: گزینه‌ها تکراری هستند.`);
-        const out = { q, options };
-        const note = clean(item.note);
-        if (note) out.note = note;
-        questions.push(out);
+        try {
+          questions.push(validateQuestion(item));
+        } catch (e) {
+          return fail(`دسته‌ی «${name}»، سوال ${fa(POINTS[qi])} امتیازی: ${e.message}`);
+        }
       }
       cats.push({ name, icon: clean(cat.icon) || "❓", questions });
     }
@@ -447,7 +458,8 @@
     current = { c, r, attempts: 0, editing };
     const cat = categories[c];
     const item = getQuestion(c, r);
-    showEditForm(false);
+    showPane("view");
+    $("m-new-error").classList.add("hidden");
     $("m-cat").textContent = `${cat.icon} ${cat.name}`;
     const special = isSpecial(key);
     const base = POINTS[r];
@@ -573,6 +585,7 @@
   }
 
   function closeModal() {
+    newCtl?.abort();
     stopTimer();
     $("modal").classList.add("hidden");
     current = null;
@@ -580,12 +593,17 @@
 
   $("m-close").onclick = closeModal;
 
-  // ---------- ویرایش سوال ----------
-  function showEditForm(show) {
-    $("m-edit").classList.toggle("hidden", !show);
-    $("m-view").classList.toggle("hidden", show);
-    $("m-edit-btn").classList.toggle("hidden", show);
+  // name: "view" خود سوال، "edit" فرم راستی‌آزمایی، "new" ساختن سوال جایگزین
+  function showPane(name) {
+    $("m-view").classList.toggle("hidden", name !== "view");
+    $("m-edit").classList.toggle("hidden", name !== "edit");
+    $("m-new").classList.toggle("hidden", name !== "new");
+    $("m-edit-btn").classList.toggle("hidden", name !== "view");
+    // سوالی که امتیازش ثبت شده دیگر عوض نمی‌شود
+    $("m-new-btn").classList.toggle("hidden", name !== "view" || current.editing);
   }
+
+  // ---------- ویرایش سوال ----------
 
   $("m-edit-btn").onclick = () => {
     const { c, r } = current;
@@ -614,7 +632,7 @@
     $("e-error").classList.add("hidden");
     $("e-reset").classList.toggle("hidden", !setEdits()[`${c}-${r}`]);
     updateSearchLink();
-    showEditForm(true);
+    showPane("edit");
   };
 
   // متن سوال و جواب درست، همان‌طور که الان در فرم نوشته شده
@@ -748,7 +766,8 @@
   };
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && current) closeModal();
+    // اگر منو روی سوال باز باشد، Escape فقط منو را می‌بندد
+    if (e.key === "Escape" && current && $("drawer").classList.contains("hidden")) closeModal();
   });
 
   // ---------- پایان بازی ----------
@@ -977,11 +996,11 @@
     return { text, truncated: finish === "length" };
   }
 
-  async function generateWithClaude(prompt, signal, onText) {
+  async function generateWithClaude(prompt, signal, onText, modelTier = "complex") {
     try {
       return await sampleFn(prompt, {
         signal,
-        modelTier: "complex",
+        modelTier,
         cache: false,
         onText: ({ text }) => onText(text),
       });
@@ -997,6 +1016,84 @@
       throw new Error(msgs[e.code] || "اتصال به Claude قطع شد. دوباره امتحان کنید.");
     }
   }
+
+  const usesClaude = () => sampleFn && ai.engine === "claude";
+
+  // ---------- سوال جایگزین ----------
+  function buildQuestionPrompt(c, r) {
+    const cat = categories[c];
+    const avoid = new Set([
+      ...cat.questions.map((x) => x.q),
+      ...cat.questions.map((_, i) => getQuestion(c, i).q),
+      ...(rejected[cat.name] || []),
+    ]);
+    // قواعد دقت و نگارش همان قواعد question_generation.md است
+    const rules = GENERATION_PROMPT.match(/## قواعد دقت[\s\S]*?(?=## فرمت خروجی)/)?.[0] || "";
+    return `برای یک بازی تیمی به سبک «جئوپاردی» فقط **یک** سوال چهارگزینه‌ای فارسی بساز.
+
+- **دسته:** ${cat.name}
+- **امتیاز (سختی):** ${fa(POINTS[r])}
+- **مخاطب:** ${ai.audience || "بزرگسالان فارسی‌زبان"}
+
+این سوال‌ها قبلاً استفاده یا رد شده‌اند. سوال تازه باید موضوع و جواب دیگری داشته باشد:
+${[...avoid].map((q) => `- ${q}`).join("\n")}
+
+${rules}
+## فرمت خروجی
+
+فقط یک شیء JSON معتبر، بدون هیچ متن دیگری. در \`options\` گزینه‌ی اول همیشه جواب درست است و \`note\` اختیاری است:
+
+{ "q": "متن سوال؟", "options": ["جواب درست", "گزینه‌ی غلط", "گزینه‌ی غلط", "گزینه‌ی غلط"], "note": "توضیح کوتاه" }`;
+  }
+
+  $("m-new-btn").onclick = async () => {
+    if (!usesClaude() && !ai.key) {
+      openDrawer(true);
+      showStatus("or-status", "برای ساختن سوال جدید، اول کلید OpenRouter را وارد و ذخیره کنید.", "error");
+      return;
+    }
+    const { c, r } = current;
+    const old = getQuestion(c, r).q;
+    const ctl = (newCtl = new AbortController());
+    stopTimer();
+    updateTimer();
+    showPane("new");
+    const started = Date.now();
+    const tickStatus = () => {
+      $("m-new-status").textContent = `🎲 در حال ساختن سوال جدید… (${fa(Math.round((Date.now() - started) / 1000))} ثانیه)`;
+    };
+    tickStatus();
+    const clock = setInterval(tickStatus, 1000);
+    try {
+      const run = usesClaude() ? generateWithClaude : generateWithOpenRouter;
+      const res = await run(buildQuestionPrompt(c, r), ctl.signal, () => {}, "default");
+      if (ctl.signal.aborted) return;
+      let item;
+      try {
+        item = validateQuestion(parseJson(res.text));
+      } catch (e) {
+        throw new Error(`خروجی هوش مصنوعی ایراد داشت: ${e.message} دوباره امتحان کنید.`);
+      }
+      (rejected[categories[c].name] ||= []).push(old);
+      setEdits()[`${c}-${r}`] = item;
+      saveEdits();
+      openQuestion(c, r);
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      showPane("view");
+      $("m-new-error").textContent = e.message;
+      $("m-new-error").classList.remove("hidden");
+    } finally {
+      clearInterval(clock);
+      if (newCtl === ctl) newCtl = null;
+    }
+  };
+
+  // همان سوال قبلی برمی‌گردد و تایمر از همان‌جا که مانده بود با «ادامه» جلو می‌رود
+  $("m-new-stop").onclick = () => {
+    newCtl?.abort();
+    showPane("view");
+  };
 
   let genCtl = null;
   let generated = null; // { set, raw }
@@ -1035,7 +1132,6 @@
     $("gen-count").value = ai.count;
     saveAi();
 
-    const useClaude = sampleFn && ai.engine === "claude";
     genCtl = new AbortController();
     $("gen-go").disabled = true;
     $("gen-stop").classList.remove("hidden");
@@ -1052,7 +1148,7 @@
     };
 
     try {
-      const run = useClaude ? generateWithClaude : generateWithOpenRouter;
+      const run = usesClaude() ? generateWithClaude : generateWithOpenRouter;
       const res = await run(buildPrompt(), genCtl.signal, onText);
       text = res.text;
       if (res.truncated) throw new Error("خروجی نیمه‌کاره ماند (خیلی طولانی بود). تعداد دسته‌ها را کمتر کنید و دوباره امتحان کنید.");
