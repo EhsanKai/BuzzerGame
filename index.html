@@ -103,6 +103,15 @@
           <span>بازی پیشرفته</span>
         </label>
         <ul id="adv-rules" class="adv-rules hidden"></ul>
+        <label class="check">
+          <input id="opt-buzzers" type="checkbox">
+          <span>زنگ روی گوشی (هر تیم با یک گوشی)</span>
+        </label>
+        <div id="buzz-setup" class="buzz-setup hidden">
+          <button id="join-open" type="button" class="btn small-btn">📱 وصل کردن گوشی‌ها</button>
+          <span id="buzz-setup-status" class="muted small"></span>
+        </div>
+        <p id="buzz-unsupported" class="muted small hidden">زنگ گوشی فقط وقتی کار می‌کند که بازی از سایت خودش باز شده باشد، نه از لینک claude.ai یا از روی فایل.</p>
       </fieldset>
       <fieldset class="settings">
         <legend>سوال‌ها</legend>
@@ -133,6 +142,7 @@
     <header class="topbar">
       <div class="topbar-actions">
         <span id="remaining" class="muted"></span>
+        <button id="buzz-btn" class="btn btn-ghost hidden" title="وصل کردن گوشی‌ها"></button>
         <button id="end-btn" class="btn btn-ghost">پایان بازی</button>
         <span id="end-confirm" class="end-confirm hidden">
           <span>بازی تمام شود؟</span>
@@ -207,6 +217,16 @@
 
       <p id="m-retry" class="retry hidden">❌ جواب غلط بود! حالا تیم بعدی می‌تواند جواب بدهد.</p>
 
+      <div id="m-buzz" class="buzz-panel hidden">
+        <p id="m-buzz-status" role="status"></p>
+        <ol id="m-buzz-queue" class="buzz-queue"></ol>
+        <div class="set-actions">
+          <button id="m-buzz-open" type="button" class="btn btn-primary">🔔 باز کردن زنگ‌ها</button>
+          <button id="m-buzz-next" type="button" class="btn">✗ نشد، تیم بعدی</button>
+          <button id="m-buzz-reset" type="button" class="btn btn-ghost">از نو</button>
+        </div>
+      </div>
+
       <div id="m-timer-row" class="timer-row">
         <div class="timer-bar"><div id="m-timer-fill"></div></div>
         <span id="m-timer" class="timer-num"></span>
@@ -227,9 +247,26 @@
     </div>
   </div>
 
+  <!-- وصل کردن گوشی‌ها -->
+  <div id="join-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="join-title">
+    <div class="modal-box join-box">
+      <div class="join-head">
+        <h2 id="join-title">📱 وصل کردن گوشی‌ها</h2>
+        <button id="join-close" class="icon-btn" aria-label="بستن">✕</button>
+      </div>
+      <p>از هر تیم یک نفر دوربین گوشی‌اش را روی این کد بگیرد و تیمش را انتخاب کند.</p>
+      <div id="join-qr" class="qr"></div>
+      <p class="small">یا این نشانی را باز کند: <a id="join-url" dir="ltr" target="_blank" rel="noopener"></a><br>کد اتاق: <strong id="join-code" class="join-code"></strong></p>
+      <ul id="join-teams" class="join-teams"></ul>
+      <p id="join-status" class="muted small" role="status"></p>
+    </div>
+  </div>
+
   <script src="js/questions.js"></script>
   <script src="js/questions-2.js"></script>
   <script src="js/prompt.js"></script>
+  <script src="js/vendor/qrcode.js"></script>
+  <script src="js/buzzer-host.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

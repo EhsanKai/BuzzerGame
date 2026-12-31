@@ -46,7 +46,7 @@
   }
 
   function defaultSettings() {
-    return { timer: true, secondChance: false, advanced: false, setId: QUESTION_SETS[0].id };
+    return { timer: true, secondChance: false, advanced: false, buzzers: false, setId: QUESTION_SETS[0].id };
   }
 
   function categoriesFor(id) {
@@ -101,6 +101,16 @@
   }
 
   const isSpecial = (key) => state.special.includes(key);
+
+  const buzzer = createBuzzerHost({
+    getTeams: () => state.teams.map((t) => t.name),
+    onChange: () => renderBuzzers(),
+    onFirstBuzz: () => {
+      beep();
+      stopTimer();
+      updateTimer();
+    },
+  });
 
   // امتیاز هر تیم از روی نتیجه‌ی سوال‌ها حساب می‌شود، نه با جمع و تفریق تک‌تک
   function recalcScores() {
@@ -159,6 +169,7 @@
       list.append(li);
     });
     renderSetInfo();
+    buzzer.refresh(); // فهرست تیم‌ها روی گوشی‌ها
     $("opt-timer").checked = state.settings.timer;
     $("opt-second").checked = state.settings.secondChance;
     $("opt-advanced").checked = state.settings.advanced;
@@ -357,6 +368,14 @@
     $("adv-rules").classList.toggle("hidden", !e.target.checked);
     save();
   };
+  $("opt-buzzers").onchange = (e) => {
+    state.settings.buzzers = e.target.checked;
+    save();
+    if (e.target.checked) {
+      buzzer.start();
+      toggleJoin(true);
+    } else buzzer.stop();
+  };
   ADVANCED_RULES.forEach((rule) => {
     const li = document.createElement("li");
     li.textContent = rule;
@@ -366,6 +385,138 @@
   $("start-btn").onclick = () => {
     resetGame();
     showScreen("board");
+  };
+
+  // ---------- زنگ گوشی‌ها ----------
+  // از روی فایل، گوشی‌ها نشانی‌ای برای باز کردن ندارند و صفحه‌ی claude.ai هم اتصال مستقیم را می‌بندد
+  const buzzersSupported = location.protocol.startsWith("http") && !window.claude;
+  const buzzersOn = () => buzzersSupported && state.settings.buzzers;
+
+  function toggleJoin(show) {
+    $("join-modal").classList.toggle("hidden", !show);
+    if (show) renderBuzzers();
+  }
+  $("join-open").onclick = () => toggleJoin(true);
+  $("buzz-btn").onclick = () => toggleJoin(true);
+  $("join-close").onclick = () => toggleJoin(false);
+
+  function renderBuzzers() {
+    const names = state.teams.map((t) => t.name);
+    const count = names.filter(buzzer.isConnected).length;
+    const summary = `${fa(count)} از ${fa(names.length)} تیم وصل است`;
+    $("opt-buzzers").checked = buzzersOn();
+    $("opt-buzzers").disabled = !buzzersSupported;
+    $("buzz-unsupported").classList.toggle("hidden", buzzersSupported);
+    $("buzz-setup").classList.toggle("hidden", !buzzersOn());
+    $("buzz-setup-status").textContent = summary;
+    $("buzz-btn").classList.toggle("hidden", !buzzersOn());
+    $("buzz-btn").textContent = `🔔 ${fa(count)} از ${fa(names.length)}`;
+    renderJoin(names);
+    renderBuzzPanel(count);
+  }
+
+  function renderJoin(names) {
+    if ($("join-modal").classList.contains("hidden")) return;
+    const url = new URL("buzz.html", location.href);
+    url.search = "";
+    url.hash = buzzer.code;
+    if ($("join-qr").dataset.url !== url.href) {
+      const qr = qrcode(0, "M");
+      qr.addData(url.href);
+      qr.make();
+      $("join-qr").innerHTML = qr.createSvgTag({ scalable: true, margin: 8 });
+      $("join-qr").dataset.url = url.href;
+    }
+    $("join-url").href = url.href;
+    $("join-url").textContent = url.host + url.pathname;
+    $("join-code").textContent = [...buzzer.code].map(fa).join("");
+    $("join-status").textContent =
+      buzzer.status === "ready" ? "اتاق باز است. همه باید روی یک وای‌فای باشند." : "در حال باز کردن اتاق… (اینترنت لازم است)";
+    const list = $("join-teams");
+    list.innerHTML = "";
+    names.forEach((name) => {
+      const li = document.createElement("li");
+      const on = buzzer.isConnected(name);
+      li.className = on ? "on" : "";
+      const n = document.createElement("span");
+      n.textContent = name;
+      const s = document.createElement("span");
+      s.textContent = on ? "✓ وصل" : "منتظر…";
+      li.append(n, s);
+      list.append(li);
+    });
+  }
+
+  function renderBuzzPanel(count) {
+    const active = !!(buzzersOn() && current && !current.editing && !current.revealed);
+    $("m-buzz").classList.toggle("hidden", !active);
+    // کنار «باز کردن زنگ‌ها» کم‌رنگ می‌شود تا جواب اشتباهی لو نرود
+    $("m-reveal").classList.toggle("btn-primary", !active);
+    $("m-reveal").classList.toggle("btn-ghost", active);
+    if (!active) return;
+    const { phase, turn, queue, out } = buzzer.round();
+    $("m-buzz").classList.toggle("turn", phase === "turn");
+    $("m-buzz-status").textContent = !count
+      ? "هیچ گوشی‌ای وصل نیست."
+      : { open: "🔔 زنگ‌ها باز است…", turn: `🔔 نوبت «${turn}»`, done: "تیم دیگری برای جواب دادن نمانده." }[phase] || "زنگ‌ها قفل است. سوال را بخوانید و بعد بازشان کنید.";
+    $("m-buzz-open").classList.toggle("hidden", phase !== "reading" || !count);
+    $("m-buzz-next").classList.toggle("hidden", phase !== "turn");
+    $("m-buzz-reset").classList.toggle("hidden", phase === "reading");
+    const list = $("m-buzz-queue");
+    list.innerHTML = "";
+    if (phase !== "turn") return;
+    queue.forEach((x, i) => {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = x.team === turn ? "on" : out.has(x.team) ? "out" : "";
+      b.disabled = out.has(x.team);
+      b.title = "نوبت را به این تیم بده";
+      b.onclick = () => buzzer.giveTurn(x.team);
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = `${fa(i + 1)}. ${x.team}`;
+      const gap = document.createElement("span");
+      gap.className = "gap";
+      if (i) gap.textContent = gapText(x.at - queue[i - 1].at, x.at - queue[0].at);
+      b.append(name, gap);
+      li.append(b);
+      list.append(li);
+    });
+  }
+
+  // دقت هماهنگی ساعت گوشی‌ها چند صدم ثانیه است؛ فاصله‌ی کمتر از آن را راوی قضاوت می‌کند
+  function gapText(fromPrevious, fromFirst) {
+    const seconds = (fromFirst / 1000).toLocaleString("fa-IR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return fromPrevious < 30 ? "تقریباً هم‌زمان با قبلی" : `${seconds} ثانیه بعد`;
+  }
+
+  let audio = null;
+  function beep() {
+    try {
+      audio ||= new AudioContext();
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      osc.type = "square";
+      osc.frequency.value = 660;
+      gain.gain.setValueAtTime(0.15, audio.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.4);
+      osc.connect(gain).connect(audio.destination);
+      osc.start();
+      osc.stop(audio.currentTime + 0.4);
+    } catch {}
+  }
+
+  $("m-buzz-open").onclick = () => {
+    buzzer.open();
+    if (state.settings.timer) startTimer();
+  };
+  $("m-buzz-next").onclick = () => {
+    if (buzzer.pass() && state.settings.timer) startTimer();
+  };
+  $("m-buzz-reset").onclick = () => {
+    buzzer.read();
+    resetTimer();
   };
 
   // ---------- جدول ----------
@@ -513,7 +664,10 @@
       }
     } else {
       $("m-who").textContent = special ? "کدام تیم درست و کدام تیم غلط جواب داد؟" : "کدام تیم درست جواب داد؟";
-      if (state.settings.timer) startTimer();
+      buzzer.read();
+      // با زنگ گوشی، تایمر بعد از خواندن سوال و با باز شدن زنگ‌ها شروع می‌شود
+      if (buzzersOn()) resetTimer();
+      else if (state.settings.timer) startTimer();
     }
   }
 
@@ -589,6 +743,7 @@
     stopTimer();
     $("modal").classList.add("hidden");
     current = null;
+    buzzer.idle();
   }
 
   $("m-close").onclick = closeModal;
@@ -609,6 +764,7 @@
     const { c, r } = current;
     const item = getQuestion(c, r);
     stopTimer();
+    if (!current.editing) buzzer.lock();
     $("e-q").value = item.q;
     $("e-note").value = item.note || "";
     const box = $("e-options");
@@ -689,6 +845,7 @@
       b.disabled = true;
       b.classList.add("wrong");
       $("m-retry").classList.remove("hidden");
+      if (buzzersOn() && buzzer.round().turn) buzzer.pass();
       if (state.settings.timer) startTimer();
       return;
     }
@@ -707,6 +864,13 @@
     $("m-retry").classList.add("hidden");
     $("m-timer-row").classList.add("hidden");
     $("m-answer-box").classList.remove("hidden");
+    current.revealed = true;
+    if (!current.editing) {
+      // تیمی که نوبتش بود در دکمه‌های امتیاز مشخص می‌شود
+      const turn = state.teams.findIndex((t) => t.name === buzzer.round().turn);
+      if (turn >= 0) $("m-teams").children[turn].classList.add("buzzed");
+      buzzer.done();
+    }
   }
 
   $("m-reveal").onclick = () => reveal(null);
@@ -737,6 +901,7 @@
     if (timer.left <= 0) {
       stopTimer();
       $("m-timer-btn").textContent = "⟳ دوباره";
+      if (buzzer.round().phase === "open") buzzer.lock();
     }
   }
 
@@ -744,6 +909,13 @@
     clearInterval(timer.id);
     timer.id = null;
     timer.running = false;
+  }
+
+  // تایمر پر و متوقف
+  function resetTimer() {
+    stopTimer();
+    timer.left = QUESTION_TIME;
+    updateTimer();
   }
 
   function updateTimer() {
@@ -767,6 +939,7 @@
 
   document.addEventListener("keydown", (e) => {
     // اگر منو روی سوال باز باشد، Escape فقط منو را می‌بندد
+    if (e.key === "Escape") toggleJoin(false);
     if (e.key === "Escape" && current && $("drawer").classList.contains("hidden")) closeModal();
   });
 
@@ -1055,6 +1228,7 @@ ${rules}
     const { c, r } = current;
     const old = getQuestion(c, r).q;
     const ctl = (newCtl = new AbortController());
+    if (!current.revealed) buzzer.lock();
     stopTimer();
     updateTimer();
     showPane("new");
@@ -1201,6 +1375,7 @@ ${rules}
   };
 
   renderGenerated();
+  if (buzzersOn()) buzzer.start();
 
   showScreen(state.phase === "board" || state.phase === "end" ? state.phase : "setup");
 })();
